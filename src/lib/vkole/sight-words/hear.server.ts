@@ -5,14 +5,13 @@ import { isSightBand } from "@/lib/vkole/constants";
 import { PARENT_NEEDS_VOICE, voiceAnswersAllowed, type VoiceConsent } from "@/lib/voice-consent";
 import { bandWords, entryFor } from "@/lib/vkole/sight-words/words";
 
-/** A spoken alternative is cut here, before any cleaning. The package answer limit is 500. */
-export const SIGHT_ALTERNATIVE_CHARS = 200;
+/** A spoken alternative is cut to the package answer limit before any cleaning. */
 
-/** At most five alternatives, each cut to 200 characters, before the matcher trims them. */
+/** At most five alternatives, each cut to that limit, before the matcher trims them. */
 export function capSightAlternatives(alternatives: readonly string[]): string[] {
   return alternatives
     .slice(0, VEKOLE_SETTINGS.recognitionAlternatives)
-    .map((item) => item.slice(0, SIGHT_ALTERNATIVE_CHARS));
+    .map((item) => item.slice(0, VEKOLE_SETTINGS.answerLimit));
 }
 
 /** Pronunciation matching stays on the server. The dictionary is not for the phone bundle. */

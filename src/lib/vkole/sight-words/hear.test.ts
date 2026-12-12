@@ -7,7 +7,7 @@ import { VEKOLE_SETTINGS } from "@kirkpatrick/vekole-engine";
 import { anySightAlternativeMatches } from "@kirkpatrick/vekole-engine/server";
 import { sightAlternatives } from "./alternatives.ts";
 import { sightServerCheck } from "./check.ts";
-import { capSightAlternatives, matchSightHearing, scoreSightHearing, SIGHT_ALTERNATIVE_CHARS } from "./hear.server.ts";
+import { capSightAlternatives, matchSightHearing, scoreSightHearing } from "./hear.server.ts";
 import { PARENT_NEEDS_VOICE, VOICE_NOT_ASKED, type VoiceConsent } from "@/lib/voice-consent";
 
 describe("sight hearing", () => {
@@ -124,16 +124,17 @@ describe("sight hearing session and caps", () => {
     assert.deepEqual(scoreSightHearing(allowed, "again", "D-1", ["hello"]), { match: false });
   });
 
-  it("gives the matcher at most five alternatives, cut to 200 characters first", () => {
+  it("gives the matcher at most five alternatives, cut to the package answer limit first", () => {
     const fifth = Array.from({ length: 50 }, () => "nope");
     fifth[4] = "agin";
     assert.equal(scoreSightHearing(allowed, "again", "D-1", fifth).match, true);
     const sixth = Array.from({ length: 50 }, () => "nope");
     sixth[5] = "agin";
     assert.equal(scoreSightHearing(allowed, "again", "D-1", sixth).match, false);
-    const noisy = `agin${" ".repeat(400)}`;
-    const late = `${"x".repeat(SIGHT_ALTERNATIVE_CHARS)} agin`;
-    assert.equal(capSightAlternatives([noisy, late]).every((item) => item.length === SIGHT_ALTERNATIVE_CHARS), true);
+    const limit = VEKOLE_SETTINGS.answerLimit;
+    const noisy = `agin${" ".repeat(limit)}`;
+    const late = `${"x".repeat(limit)} agin`;
+    assert.equal(capSightAlternatives([noisy, late]).every((item) => item.length === limit), true);
     assert.equal(scoreSightHearing(allowed, "again", "D-1", [noisy]).match, true);
     assert.equal(scoreSightHearing(allowed, "again", "D-1", [late]).match, false);
   });
