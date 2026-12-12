@@ -7,7 +7,8 @@ import { VEKOLE_SETTINGS } from "@kirkpatrick/vekole-engine";
 import { anySightAlternativeMatches } from "@kirkpatrick/vekole-engine/server";
 import { sightAlternatives } from "./alternatives.ts";
 import { sightServerCheck } from "./check.ts";
-import { matchSightHearing } from "./hear.server.ts";
+import { capSightAlternatives, matchSightHearing, scoreSightHearing } from "./hear.server.ts";
+import { PARENT_NEEDS_VOICE, VOICE_NOT_ASKED, type VoiceConsent } from "@/lib/voice-consent";
 
 describe("sight hearing", () => {
   it("accepts a Southern form from a later alternative on the current list", () => {
@@ -77,6 +78,8 @@ describe("sight hearing", () => {
     const server = readFileSync(new URL("./hear.server.ts", import.meta.url), "utf8");
     assert.equal(server.includes("server-only"), true);
     assert.equal(server.includes("@kirkpatrick/vekole-engine/server"), true);
+    assert.equal(hear.includes("schoolMiddleware"), true);
+    assert.equal(hear.includes("scoreSightHearing"), true);
   });
 
   it("biases Android 13+ on-device recognition toward the expected word", () => {
@@ -94,5 +97,60 @@ describe("sight hearing", () => {
     assert.equal(listener.includes("|| 5"), false);
     const stage = readFileSync(new URL("../../../components/sight-word-stage.tsx", import.meta.url), "utf8");
     assert.equal(stage.includes("biasingStrings = [word]"), true);
+  });
+});
+
+const allowed: VoiceConsent = {
+  status: "allowed",
+  decidedAt: "2026-11-01T00:00:00.000Z",
+  wordingVersion: "v2",
+};
+
+const declined: VoiceConsent = {
+  status: "declined",
+  decidedAt: "2026-11-01T00:00:00.000Z",
+  wordingVersion: "v2",
+};
+
+describe("sight hearing session and caps", () => {
+  it("rejects a listen that was never allowed or was declined", () => {
+    assert.throws(() => scoreSightHearing(VOICE_NOT_ASKED, "again", "D-1", ["again"]), /parent needs to turn on voice/i);
+    assert.throws(() => scoreSightHearing(null, "again", "D-1", ["again"]), /parent needs to turn on voice/i);
+    assert.throws(() => scoreSightHearing(declined, "again", "D-1", ["again"]), new RegExp(PARENT_NEEDS_VOICE.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
+  });
+
+  it("matches a known word and rejects a different one when voice is allowed", () => {
+    assert.deepEqual(scoreSightHearing(allowed, "again", "D-1", ["agin"]), { match: true });
+    assert.deepEqual(scoreSightHearing(allowed, "again", "D-1", ["hello"]), { match: false });
+  });
+
+  it("gives the matcher at most five alternatives, cut to the package answer limit first", () => {
+    const fifth = Array.from({ length: 50 }, () => "nope");
+    fifth[4] = "agin";
+    assert.equal(scoreSightHearing(allowed, "again", "D-1", fifth).match, true);
+    const sixth = Array.from({ length: 50 }, () => "nope");
+    sixth[5] = "agin";
+    assert.equal(scoreSightHearing(allowed, "again", "D-1", sixth).match, false);
+    const limit = VEKOLE_SETTINGS.answerLimit;
+    const noisy = `agin${" ".repeat(limit)}`;
+    const late = `${"x".repeat(limit)} agin`;
+    assert.equal(capSightAlternatives([noisy, late]).every((item) => item.length === limit), true);
+    assert.equal(scoreSightHearing(allowed, "again", "D-1", [noisy]).match, true);
+    assert.equal(scoreSightHearing(allowed, "again", "D-1", [late]).match, false);
+  });
+
+  it("builds hearSightWord with the same school middleware markSightWord uses", () => {
+    const hear = readFileSync(new URL("./hear.ts", import.meta.url), "utf8");
+    const climbs = readFileSync(new URL("../../climbs.ts", import.meta.url), "utf8");
+    const schoolImport = 'import { schoolMiddleware } from "@/lib/school-middleware";';
+    assert.equal(hear.includes(schoolImport), true);
+    assert.equal(climbs.includes(schoolImport), true);
+    const attached = (source: string, name: string) => {
+      const start = source.indexOf(`export const ${name} = createServerFn({ method: "POST" })`);
+      const handler = source.indexOf(".handler(", start);
+      return start >= 0 && handler > start && source.slice(start, handler).includes(".middleware([schoolMiddleware])");
+    };
+    assert.equal(attached(hear, "hearSightWord"), true);
+    assert.equal(attached(climbs, "markSightWord"), true);
   });
 });
